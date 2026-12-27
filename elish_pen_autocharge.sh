@@ -7,7 +7,7 @@ PATH=/system/bin:/system/xbin:/vendor/bin:/debug_ramdisk:/sbin
 export PATH
 
 LOG=/data/local/tmp/elish_pen_autocharge.log
-LOCK_DIR=/data/local/tmp/elish_pen_autocharge.lock.d
+LOCK_FILE=/data/adb/elish_pen_autocharge.lock
 WD_CANCEL=/data/local/tmp/elish_pen_autocharge.wd.cancel
 PRESENT=/sys/class/power_supply/pen-wpc-p9418/present
 BATT_TEMP=/sys/class/power_supply/battery/temp
@@ -95,20 +95,12 @@ get_batt_cap() {
   echo "${c:-?}"
 }
 
-# Single-instance lock; recover if the previous owner is gone.
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-  old=$(cat "$LOCK_DIR/pid" 2>/dev/null | tr -d '\r\n ')
-  if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then
-    log "already running pid=$old; exiting new instance"
-    exit 0
-  fi
-  rm -rf "$LOCK_DIR"
-  if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-    log "unable to take lock $LOCK_DIR; exiting"
-    exit 1
-  fi
+# Hold the inode open throughout cleanup. PID reuse after reboot is harmless.
+exec 9>>"$LOCK_FILE" || exit 1
+if ! /data/adb/magisk/busybox flock -n 9; then
+  log "cannot acquire pen charger lock; exiting"
+  exit 1
 fi
-echo $$ > "$LOCK_DIR/pid"
 log "daemon starting pid=$$ target=${TARGET_SOC}% max_session=${MAX_SESSION}s cooldown=${COOLDOWN}s"
 
 readreg() {
@@ -189,7 +181,6 @@ cleanup() {
     WATCHDOG_PID=""
   fi
   tx_off
-  rm -rf "$LOCK_DIR"
   rm -f "$WD_CANCEL"
 }
 

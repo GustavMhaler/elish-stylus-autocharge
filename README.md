@@ -35,7 +35,7 @@
 
 ## 安装
 
-需要 root（Magisk/KernelSU）并启用开机服务目录 `/data/adb/service.d`。
+需要 Magisk、`/data/adb/magisk/busybox` 的 `ash` 和 `flock`，并启用开机服务目录 `/data/adb/service.d`。手动测试时也要使用 Magisk BusyBox ash；本机 `/system/bin/sh` 下 `flock` 无法使用描述符 9。升级时先取下笔并确认停充，再替换脚本，等下次启动生效。新旧版本使用不同的锁，不要同时启动。
 
 ```sh
 adb push elish_pen_autocharge.sh /data/local/tmp/elish_pen_autocharge.sh
@@ -43,9 +43,9 @@ adb shell su -c 'cp /data/local/tmp/elish_pen_autocharge.sh /data/adb/service.d/
 adb shell su -c 'chown 0:0 /data/adb/service.d/90_elish_pen_autocharge.sh; chmod 0755 /data/adb/service.d/90_elish_pen_autocharge.sh'
 ```
 
-重启后会自动运行。脚本有单实例锁：
+Magisk 在开机时启动脚本。旧版持久化 PID 在重启后可能被其他线程复用，导致守护误退出。新版持有文件锁，最后一个持有描述符的进程退出后自动释放。已用 BusyBox ash 验证互斥和重新获取，手动启动后实测笔从 0% 充至 90% 自动停充；新版尚未验证冷启动。
 
-- PID 文件：`/data/local/tmp/elish_pen_autocharge.lock.d/pid`
+- 锁文件：`/data/adb/elish_pen_autocharge.lock`（文件存在不代表锁被占用，运行时不要删除）
 - 日志：`/data/local/tmp/elish_pen_autocharge.log`
 
 ### 原厂弹窗
@@ -60,11 +60,9 @@ adb shell settings put system stylus_first_connect 1
 
 ```sh
 adb shell 'tail -n 50 /data/local/tmp/elish_pen_autocharge.log'
-# 安全停止：SIGTERM 会让脚本关闭 TX 并拉低 GPIO
-adb shell su -c 'kill "$(cat /data/local/tmp/elish_pen_autocharge.lock.d/pid)"'
 ```
 
-卸载：
+停止和卸载：取下手写笔，确认日志显示停充。不要向旧 PID 文件中的进程发信号。删除开机脚本后重启，当前守护会随关机退出。
 
 ```sh
 adb shell su -c 'rm -f /data/adb/service.d/90_elish_pen_autocharge.sh'
